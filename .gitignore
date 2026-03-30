@@ -1,4 +1,16 @@
 venv/
 __pycache__/
-captures/
-logs/
+*.pyc
+.env
+
+# IA / YOLO
+runs/
+*.pt
+
+# Debug
+debug_output/
+
+# Videos / imágenes grandes
+*.mp4
+*.jpg
+*.png
