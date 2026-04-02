@@ -1,0 +1,12 @@
+# Archivo de configuración para el entrenamiento de placas
+# La ruta es relativa a donde ejecutes el comando de entrenamiento (tu carpeta ALPR)
+path: ../placas_consolidado   # <--- Ruta relativa desde config/ a la raíz del proyecto
+
+# Rutas de las carpetas de entrenamiento, validación y prueba
+train: train/images
+val: valid/images
+test: test/images
+
+# Clases (DEBE coincidir con la clase que anotaste: 'License_Plate')
+nc: 1
+names: ['License_Plate']

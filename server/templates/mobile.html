@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ALPR Móvil</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f2f5;
+            margin: 0; padding: 15px;
+            display: flex; flex-direction: column; align-items: center;
+        }
+        .header {
+            background-color: #004990; color: white; width: 100%;
+            padding: 15px 0; text-align: center; border-radius: 10px;
+            margin-bottom: 20px; font-size: 20px; font-weight: bold;
+        }
+        .tabs { display: flex; width: 100%; max-width: 400px; margin-bottom: 15px; }
+        .tab { 
+            flex: 1; text-align: center; padding: 12px; background: #ddd; 
+            cursor: pointer; font-weight: bold; color: #555;
+        }
+        .tab.active { background: #004990; color: white; }
+        .tab:first-child { border-radius: 8px 0 0 8px; }
+        .tab:last-child { border-radius: 0 8px 8px 0; }
+        .card {
+            background: white; padding: 20px; border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1); width: 100%;
+            max-width: 400px; box-sizing: border-box; display: none;
+        }
+        .card.active { display: block; }
+        input, select {
+            width: 100%; padding: 15px; margin: 5px 0 15px 0;
+            border: 2px solid #ccc; border-radius: 8px; font-size: 16px;
+            box-sizing: border-box; text-transform: uppercase;
+        }
+        select { text-transform: none; }
+        label { color: #004990; }
+        .opcional { font-size: 12px; color: #666; font-weight: normal; }
+        button {
+            width: 100%; padding: 15px; color: white; border: none; margin-top: 10px;
+            border-radius: 8px; font-size: 18px; font-weight: bold; cursor: pointer;
+        }
+        .btn-verificar { background-color: #004990; }
+        .btn-registrar { background-color: #009F40; }
+        .resultado {
+            margin-top: 20px; padding: 20px; border-radius: 8px;
+            text-align: center; font-size: 20px; font-weight: bold; display: none;
+        }
+        .success { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .denied { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .warning { background-color: #fff3cd; color: #856404; border: 1px solid #ffeeba; }
+    </style>
+</head>
+<body>
+
+    <div class="header">🚗 ALPR Acceso</div>
+
+    <div class="tabs">
+        <div class="tab active" onclick="switchTab('verificar')">Verificar</div>
+        <div class="tab" onclick="switchTab('registrar')">Registrar</div>
+    </div>
+
+    <div id="verificar" class="card active">
+        <label><strong>Placa o Serie:</strong></label>
+        <input type="text" id="placaCheck" placeholder="Ej. YPP409A">
+        <button class="btn-verificar" onclick="verificarPlaca()">CONSULTAR</button>
+
+        <div id="resCheck" class="resultado">
+            <span id="msgCheck"></span><br>
+            <span id="tipoCheck" style="font-size: 14px; font-weight: normal; margin-top: 10px; display: block;"></span>
+        </div>
+    </div>
+
+    <div id="registrar" class="card">
+        <label><strong>* Placa o Serie:</strong></label>
+        <input type="text" id="placaReg" placeholder="Ej. YPP409A">
+
+        <label><strong>ID Miembro</strong> <span class="opcional">(Opcional)</span>:</label>
+        <input type="text" id="idMiembroReg" placeholder="Ej. 69bdf3b8...">
+
+        <label><strong>Rol del Miembro:</strong></label>
+        <select id="rolReg" onchange="verificarRol()">
+            <option value="Alumno">Alumno</option>
+            <option value="Maestro">Maestro</option>
+            <option value="Administrativo">Administrativo</option>
+            <option value="Personal de limpieza">Personal de limpieza</option>
+            <option value="Otro">Otro</option>
+        </select>
+        <input type="text" id="rolOtroReg" placeholder="Especifica el rol..." style="display: none; margin-top: -10px;">
+
+        <label><strong>Teléfono</strong> <span class="opcional">(Opcional)</span>:</label>
+        <input type="text" id="telReg" placeholder="Ej. 2871234567">
+
+        <label><strong>Tipo de Vehículo:</strong></label>
+        <select id="tipoReg">
+            <option value="Carro">Carro</option>
+            <option value="Motocicleta">Motocicleta</option>
+            <option value="Vehículo Escolar">Vehículo Escolar</option>
+        </select>
+
+        <button class="btn-registrar" onclick="registrarVehiculo()">GUARDAR</button>
+
+        <div id="resReg" class="resultado" style="padding: 10px; font-size: 16px;">
+            <span id="msgReg"></span>
+        </div>
+    </div>
+
+    <script>
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
+            event.target.classList.add('active');
+            document.getElementById(tabId).classList.add('active');
+            
+            document.getElementById('resCheck').style.display = 'none';
+            document.getElementById('resReg').style.display = 'none';
+        }
+
+        function verificarRol() {
+            const select = document.getElementById('rolReg');
+            const cajaOtro = document.getElementById('rolOtroReg');
+            if (select.value === 'Otro') {
+                cajaOtro.style.display = 'block';
+            } else {
+                cajaOtro.style.display = 'none';
+                cajaOtro.value = '';
+            }
+        }
+
+        function verificarPlaca() {
+            const placa = document.getElementById('placaCheck').value;
+            fetch('/api/verificar', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ placa: placa })
+            }).then(r => r.json()).then(data => {
+                const res = document.getElementById('resCheck');
+                document.getElementById('msgCheck').innerText = data.mensaje;
+                document.getElementById('tipoCheck').innerText = data.tipo;
+                res.className = 'resultado ' + data.status;
+                res.style.display = 'block';
+            });
+        }
+
+        function registrarVehiculo() {
+            const placa = document.getElementById('placaReg').value;
+            const id_miembro = document.getElementById('idMiembroReg').value;
+            const telefono = document.getElementById('telReg').value;
+            const tipo = document.getElementById('tipoReg').value;
+            const rol = document.getElementById('rolReg').value;
+            const rol_otro = document.getElementById('rolOtroReg').value;
+            
+            fetch('/api/registrar', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ placa: placa, id_miembro: id_miembro, telefono: telefono, tipo: tipo, rol: rol, rol_otro: rol_otro })
+            }).then(r => r.json()).then(data => {
+                const res = document.getElementById('resReg');
+                document.getElementById('msgReg').innerText = data.mensaje;
+                res.className = 'resultado ' + (data.status === 'success' ? 'success' : 'denied');
+                res.style.display = 'block';
+                
+                if(data.status === 'success') {
+                    document.getElementById('placaReg').value = '';
+                    document.getElementById('idMiembroReg').value = '';
+                    document.getElementById('telReg').value = '';
+                    document.getElementById('rolOtroReg').value = '';
+                }
+            });
+        }
+    </script>
+</body>
+</html>

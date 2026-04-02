@@ -1,7 +1,7 @@
 import tkinter as tk
 from tkinter import ttk
 from PIL import Image, ImageTk
-from db_manager import DBManager
+from database.db_manager import DBManager
 
 class ALPRAppQuery:
     def __init__(self, master):
