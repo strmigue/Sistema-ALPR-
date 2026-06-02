@@ -7,12 +7,12 @@
     <style>
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background-color: #f0f2f5;
+            background-color: #E6F5F8;
             margin: 0; padding: 15px;
             display: flex; flex-direction: column; align-items: center;
         }
         .header {
-            background-color: #004990; color: white; width: 100%;
+            background-color: #152A42; color: white; width: 100%;
             padding: 15px 0; text-align: center; border-radius: 10px;
             margin-bottom: 20px; font-size: 20px; font-weight: bold;
         }
@@ -21,9 +21,10 @@
             flex: 1; text-align: center; padding: 12px; background: #ddd; 
             cursor: pointer; font-weight: bold; color: #555;
         }
-        .tab.active { background: #004990; color: white; }
+        .tab.active { background: #152A42; color: white; }
         .tab:first-child { border-radius: 8px 0 0 8px; }
-        .tab:last-child { border-radius: 0 8px 8px 0; }
+        .tab:last-child { border-radius: 0 8px 8px 0; border-right: none; }
+        .tab:not(:last-child) { border-right: 1px solid #ccc; }
         .card {
             background: white; padding: 20px; border-radius: 10px;
             box-shadow: 0 4px 6px rgba(0,0,0,0.1); width: 100%;
@@ -36,14 +37,14 @@
             box-sizing: border-box; text-transform: uppercase;
         }
         select { text-transform: none; }
-        label { color: #004990; }
+        label { color: #2C5374; }
         .opcional { font-size: 12px; color: #666; font-weight: normal; }
         button {
             width: 100%; padding: 15px; color: white; border: none; margin-top: 10px;
             border-radius: 8px; font-size: 18px; font-weight: bold; cursor: pointer;
         }
-        .btn-verificar { background-color: #004990; }
-        .btn-registrar { background-color: #009F40; }
+        .btn-verificar { background-color: #1AB3CD; }
+        .btn-registrar { background-color: #2C5374; }
         .resultado {
             margin-top: 20px; padding: 20px; border-radius: 8px;
             text-align: center; font-size: 20px; font-weight: bold; display: none;
@@ -60,6 +61,7 @@
     <div class="tabs">
         <div class="tab active" onclick="switchTab('verificar')">Verificar</div>
         <div class="tab" onclick="switchTab('registrar')">Registrar</div>
+        <div class="tab" onclick="switchTab('reporte')">Reporte</div>
     </div>
 
     <div id="verificar" class="card active">
@@ -74,6 +76,9 @@
     </div>
 
     <div id="registrar" class="card">
+        <label><strong>* Nombre Completo:</strong></label>
+        <input type="text" id="nombreReg" placeholder="Ej. Juan Pérez">
+
         <label><strong>* Placa o Serie:</strong></label>
         <input type="text" id="placaReg" placeholder="Ej. YPP409A">
 
@@ -107,7 +112,41 @@
         </div>
     </div>
 
+    <div id="reporte" class="card">
+        <label><strong>Selecciona un día:</strong></label>
+        <input type="date" id="fecha_reporte">
+        <small style="color: gray; display: block; margin-top: -10px; margin-bottom: 15px;">Límite: Últimos 30 días hábiles</small>
+
+        <button class="btn-verificar" onclick="consultarReporteEnPantalla()">👁️ VER EN PANTALLA</button>
+        <button style="background-color: #dc3545;" onclick="descargarReportePDF()">📄 DESCARGAR PDF</button>
+
+        <div style="overflow-x: auto; margin-top: 20px;">
+            <table id="tabla_reportes" border="1" style="width: 100%; border-collapse: collapse; display: none; font-size: 13px; text-align: left;">
+                <thead style="background-color: #f4f4f4;">
+                    <tr>
+                        <th style="padding: 8px;">Hora</th>
+                        <th style="padding: 8px;">Placa</th>
+                        <th style="padding: 8px;">Estado</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+            <p id="mensaje_vacio" style="display: none; color: #dc3545; text-align: center; font-weight: bold;">No hay registros para esta fecha.</p>
+        </div>
+    </div>
+
     <script>
+        document.addEventListener("DOMContentLoaded", () => {
+            const fechaInput = document.getElementById("fecha_reporte");
+            const hoy = new Date();
+            const hace30 = new Date();
+            hace30.setDate(hoy.getDate() - 30);
+
+            fechaInput.max = hoy.toISOString().split("T")[0];
+            fechaInput.min = hace30.toISOString().split("T")[0];
+            fechaInput.value = hoy.toISOString().split("T")[0];
+        });
+
         function switchTab(tabId) {
             document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
             document.querySelectorAll('.card').forEach(c => c.classList.remove('active'));
@@ -145,6 +184,7 @@
         }
 
         function registrarVehiculo() {
+            const nombre = document.getElementById('nombreReg').value;
             const placa = document.getElementById('placaReg').value;
             const id_miembro = document.getElementById('idMiembroReg').value;
             const telefono = document.getElementById('telReg').value;
@@ -155,7 +195,7 @@
             fetch('/api/registrar', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ placa: placa, id_miembro: id_miembro, telefono: telefono, tipo: tipo, rol: rol, rol_otro: rol_otro })
+                body: JSON.stringify({ nombre_completo: nombre, placa: placa, matricula: id_miembro, telefono: telefono, tipo_vehiculo: tipo, rol: rol, rol_otro: rol_otro })
             }).then(r => r.json()).then(data => {
                 const res = document.getElementById('resReg');
                 document.getElementById('msgReg').innerText = data.mensaje;
@@ -163,12 +203,54 @@
                 res.style.display = 'block';
                 
                 if(data.status === 'success') {
+                    document.getElementById('nombreReg').value = '';
                     document.getElementById('placaReg').value = '';
                     document.getElementById('idMiembroReg').value = '';
                     document.getElementById('telReg').value = '';
                     document.getElementById('rolOtroReg').value = '';
                 }
             });
+        }
+
+        function descargarReportePDF() {
+            const fecha = document.getElementById("fecha_reporte").value;
+            if (!fecha) return alert("Por favor, selecciona una fecha válida.");
+            window.open(`/api/reporte_diario?fecha=${fecha}&formato=pdf`, '_blank');
+        }
+
+        function consultarReporteEnPantalla() {
+            const fecha = document.getElementById("fecha_reporte").value;
+            if (!fecha) return alert("Por favor, selecciona una fecha válida.");
+
+            fetch(`/api/reporte_diario?fecha=${fecha}`)
+                .then(res => res.json())
+                .then(data => {
+                    const tabla = document.getElementById("tabla_reportes");
+                    const tbody = tabla.querySelector("tbody");
+                    const msgVacio = document.getElementById("mensaje_vacio");
+                    
+                    tbody.innerHTML = ""; 
+                    
+                    if (data.length === 0) {
+                        tabla.style.display = "none";
+                        msgVacio.style.display = "block";
+                        return;
+                    }
+
+                    tabla.style.display = "table";
+                    msgVacio.style.display = "none";
+
+                    data.forEach(reg => {
+                        const hora = new Date(reg.hora_entrada).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+                        const placa = reg.placa_detectada || 'N/A';
+                        const estado = reg.fue_autorizado ? '✅' : '❌';
+                        
+                        const tr = document.createElement("tr");
+                        tr.innerHTML = `<td style="padding: 8px;">${hora}</td><td style="padding: 8px; font-weight: bold;">${placa}</td><td style="padding: 8px; text-align: center;">${estado}</td>`;
+                        tbody.appendChild(tr);
+                    });
+                })
+                .catch(err => alert("Error al cargar los datos."));
         }
     </script>
 </body>

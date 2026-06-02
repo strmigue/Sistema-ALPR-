@@ -6,7 +6,7 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def get_latest_model_path():
     """
-    Busca el modelo 'best.pt' más reciente en el directorio 'runs/detect'.
+    Busca el modelo 'best_openvino_model' o 'best.pt' más reciente en 'runs/detect'.
     Elige el modelo del experimento modificado más recientemente.
     """
     RUNS_DIR = os.path.join(PROJECT_ROOT, 'runs', 'detect')
@@ -19,16 +19,21 @@ def get_latest_model_path():
         # Listar todos los directorios de experimentos
         for exp_name in os.listdir(RUNS_DIR):
             exp_path = os.path.join(RUNS_DIR, exp_name)
-            model_path = os.path.join(exp_path, 'weights', 'best.pt')
+            openvino_path = os.path.join(exp_path, 'weights', 'best_openvino_model')
+            pt_path = os.path.join(exp_path, 'weights', 'best.pt')
             
-            # Verificar si es un directorio y contiene el modelo
-            if os.path.isdir(exp_path) and os.path.exists(model_path):
-                # Usar el tiempo de modificación del archivo del modelo para más precisión
-                model_mtime = os.path.getmtime(model_path)
-                experiments.append({'path': model_path, 'mtime': model_mtime})
+            if os.path.isdir(exp_path):
+                # Dar prioridad al modelo de OpenVINO si existe
+                if os.path.exists(openvino_path):
+                    model_mtime = os.path.getmtime(openvino_path)
+                    experiments.append({'path': openvino_path, 'mtime': model_mtime})
+                # Respaldo: usar el modelo .pt estándar
+                elif os.path.exists(pt_path):
+                    model_mtime = os.path.getmtime(pt_path)
+                    experiments.append({'path': pt_path, 'mtime': model_mtime})
         
         if not experiments:
-            print(f"⚠️ No se encontraron modelos 'best.pt' en '{RUNS_DIR}'.")
+            print(f"⚠️ No se encontraron modelos en '{RUNS_DIR}'.")
             return None
         
         # Ordenar por fecha de modificación (el más nuevo primero)

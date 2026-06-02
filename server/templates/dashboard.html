@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ALPR Dashboard - ALPRSystem Acceso</title>
+    <!-- Tailwind CSS (CDN para desarrollo rápido sin Node.js) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'brand-dark': '#152A42', /* Azul Marino Profundo */
+                        'brand-medium': '#2C5374', /* Azul Acero */
+                        'brand-bg': '#E6F5F8',  /* Blanco y Reflejos Claros */
+                        'brand-active': '#1AB3CD', /* Cian Brillante */
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Cliente Socket.IO para tiempo real -->
+    <script src="https://cdn.socket.io/4.6.0/socket.io.min.js"></script>
+</head>
+<body class="bg-brand-bg font-sans antialiased text-gray-800 flex h-screen overflow-hidden">
+
+    <!-- SIDEBAR -->
+    <aside class="w-64 bg-brand-dark flex flex-col justify-between shadow-xl flex-shrink-0">
+        <div>
+            <div class="flex items-center gap-4 p-6 border-b border-gray-800">
+                <img src="{{ url_for('static', filename='VISIONSECUREMX.png') }}" alt="Logo ALPR" class="w-12 h-12 object-contain" />
+                
+                <div>
+                    <h1 class="text-white font-bold text-lg leading-tight">VISIONSECURE</h1>
+                    <p class="text-gray-400 text-xs">Instituto Tec. Tuxtepec</p>
+                </div>
+            </div>
+
+            <!-- Navegación -->
+            <nav class="mt-6 px-4 space-y-1">
+                <a href="#" onclick="switchTab('dashboard')" id="btn-dashboard" class="sidebar-link flex items-center gap-3 px-4 py-3 bg-brand-active text-white rounded-lg transition-colors">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></svg>
+                    <span class="font-medium text-sm">Dashboard</span>
+                </a>
+                <a href="#" onclick="switchTab('dashboard')" id="btn-historial" class="sidebar-link flex items-center gap-3 px-4 py-3 text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    <span class="font-medium text-sm">Historial de Eventos</span>
+                </a>
+                <a href="#" onclick="switchTab('vehiculos')" id="btn-vehiculos" class="sidebar-link flex items-center gap-3 px-4 py-3 text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
+                    <span class="font-medium text-sm">Vehículos Registrados</span>
+                </a>
+                <a href="#" onclick="switchTab('nuevo-vehiculo')" id="btn-nuevo-vehiculo" class="sidebar-link flex items-center gap-3 px-4 py-3 text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                    <span class="font-medium text-sm">Nuevo Vehículo</span>
+                </a>
+                <a href="#" onclick="switchTab('visitantes')" id="btn-visitantes" class="sidebar-link flex items-center gap-3 px-4 py-3 text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
+                    <span class="font-medium text-sm">Visitantes</span>
+                </a>
+                <a href="#" onclick="switchTab('registrar-visitante')" id="btn-registrar-visitante" class="sidebar-link flex items-center gap-3 px-4 py-3 text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"></path></svg>
+                    <span class="font-medium text-sm">Registrar Visitante</span>
+                </a>
+                <a href="#" onclick="switchTab('reportes')" id="btn-reportes" class="sidebar-link flex items-center gap-3 px-4 py-3 text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                    <span class="font-medium text-sm">Reportes</span>
+                </a>
+                {% if session.rol == 'ADMIN' %}
+                <a href="#" onclick="switchTab('usuarios')" id="btn-usuarios" class="sidebar-link flex items-center gap-3 px-4 py-3 text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
+                    <span class="font-medium text-sm">Crear Usuarios</span>
+                </a>
+                <a href="#" onclick="switchTab('entrenamiento')" id="btn-entrenamiento" class="sidebar-link flex items-center gap-3 px-4 py-3 text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-colors">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                    <span class="font-medium text-sm">Entrenamiento</span>
+                </a>
+                {% endif %}
+            </nav>
+        </div>
+
+        <!-- Pie Sidebar -->
+        <div class="p-6 border-t border-gray-800">
+            <a href="/logout" class="flex items-center gap-3 text-red-500 hover:text-red-400 transition-colors">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
+                <span class="font-semibold text-sm">Cerrar Sesión</span>
+            </a>
+            <p class="text-gray-500 text-xs mt-3">Usuario: {{ session.usuario }}</p>
+        </div>
+    </aside>
+
+    <!-- CONTENIDO PRINCIPAL -->
+    <main class="flex-1 overflow-y-auto">
+        <div class="p-8 max-w-7xl mx-auto space-y-8 relative">
+            
+            <!-- SECCIÓN 1: DASHBOARD -->
+            <div id="section-dashboard" class="app-section space-y-8">
+            
+            <!-- Título -->
+            <header>
+                <h2 class="text-2xl font-bold text-brand-dark">Asistencias — Monitor en Tiempo Real</h2>
+            </header>
+
+            <!-- Tarjetas de Estadísticas -->
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                <!-- Accesos Hoy -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center gap-4">
+                    <div class="p-3 bg-brand-bg text-brand-active rounded-lg">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
+                    </div>
+                    <div>
+                        <p class="text-3xl font-bold text-brand-dark" id="stat-accesos">0</p>
+                        <p class="text-sm text-gray-500 font-medium">Accesos hoy</p>
+                    </div>
+                </div>
+
+                <!-- Permitidos -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center gap-4">
+                    <div class="p-3 bg-green-50 text-green-500 rounded-lg">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    </div>
+                    <div>
+                        <p class="text-3xl font-bold text-brand-dark" id="stat-permitidos">0</p>
+                        <p class="text-sm text-gray-500 font-medium">Permitidos hoy</p>
+                    </div>
+                </div>
+
+                <!-- Alertas -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center gap-4">
+                    <div class="p-3 bg-yellow-50 text-yellow-500 rounded-lg">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                    </div>
+                    <div>
+                        <p class="text-3xl font-bold text-brand-dark" id="stat-alertas">0</p>
+                        <p class="text-sm text-gray-500 font-medium">Alertas hoy</p>
+                    </div>
+                </div>
+
+                <!-- Pendientes -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center gap-4">
+                    <div class="p-3 bg-red-50 text-red-500 rounded-lg">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    </div>
+                    <div>
+                        <p class="text-3xl font-bold text-brand-dark" id="stat-pendientes">0</p>
+                        <p class="text-sm text-gray-500 font-medium">Pendientes revisión</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sección Central: Cámaras y Eventos -->
+            <div class="flex flex-col lg:flex-row gap-6">
+                <!-- Panel Izquierdo: Cámara -->
+                <div class="w-full lg:w-[60%] bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden flex flex-col">
+                    <div class="p-4 border-b border-gray-100 flex justify-between items-center">
+                        <h3 class="font-bold text-brand-dark">Cámara de Acceso — Tiempo Real</h3>
+                        <div class="flex items-center gap-3">
+                            <button id="btn-toggle-cam" onclick="toggleCamera()" class="text-xs bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-1 px-3 rounded transition-colors">
+                                ⏸ Pausar
+                            </button>
+                            <span id="cam-status-badge" class="bg-red-100 text-red-600 text-xs font-bold px-2 py-1 rounded-full flex items-center gap-1 animate-pulse">
+                                <span class="w-2 h-2 rounded-full bg-red-600"></span> EN VIVO
+                            </span>
+                        </div>
+                    </div>
+                    <div class="p-4 flex-1 flex flex-col">
+                        <!-- Simulador de Transmisión -->
+                        <div class="w-full bg-black rounded-lg h-80 flex items-center justify-center relative overflow-hidden">
+                            <img id="camera-stream" class="w-full h-full object-cover" alt="Video feed en vivo" style="display:none;">
+                            <span id="cam-error" class="text-gray-600 text-sm hidden">Sin señal de cámara...</span>
+                        </div>
+                        <p class="text-xs text-gray-400 mt-3 text-center">Sin detecciones recientes</p>
+                    </div>
+                </div>
+
+                <!-- Panel Derecho: Última Detección -->
+                <div class="w-full lg:w-[40%] bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden relative flex flex-col" id="panel-ultimo-evento">
+                    <div class="p-4 border-b border-gray-100 transition-colors duration-500" id="panel-header">
+                        <h3 class="font-bold text-brand-dark" id="panel-title">Último Evento Detectado</h3>
+                    </div>
+                    <div class="flex-1 p-6 flex flex-col items-center justify-center text-center transition-colors duration-500" id="panel-bg">
+                        <!-- Ícono de Vehículo -->
+                        <svg id="car-icon" class="w-24 h-24 text-gray-300 mb-4 transition-colors duration-500" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z"/>
+                        </svg>
+                        
+                        <h1 id="txt-placa" class="text-3xl font-bold tracking-widest text-gray-800 bg-gray-100 px-4 py-2 border-2 border-gray-300 rounded-md mb-2 shadow-sm uppercase">ESPERANDO</h1>
+                        <h2 id="txt-estado" class="text-lg font-semibold text-gray-500 mb-4 uppercase">-</h2>
+                        
+                        <div class="w-full text-left space-y-3 mt-2 border-t pt-4 border-gray-200">
+                            <p class="text-sm text-gray-700 truncate"><strong>👤 Propietario:</strong> <span id="txt-nombre" class="ml-1">-</span></p>
+                            <p class="text-sm text-gray-700 truncate"><strong>🚗 Vehículo:</strong> <span id="txt-tipo" class="ml-1">-</span></p>
+                            <p class="text-sm text-gray-700"><strong>🕒 Hora:</strong> <span id="txt-hora" class="ml-1">-</span></p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tabla de Historial -->
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                <div class="p-4 border-b border-gray-100">
+                    <h3 class="font-bold text-brand-dark">Historial de Eventos del Día</h3>
+                </div>
+                <div class="overflow-y-auto max-h-96">
+                    <table class="w-full text-left text-sm text-gray-600">
+                        <thead class="bg-gray-50 text-gray-500 uppercase text-xs">
+                            <tr>
+                                <th class="px-6 py-4 font-semibold">Hora</th>
+                                <th class="px-6 py-4 font-semibold">Placa</th>
+                                <th class="px-6 py-4 font-semibold">Tipo</th>
+                                <th class="px-6 py-4 font-semibold">Estado</th>
+                                <th class="px-6 py-4 font-semibold">Motivo</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabla-eventos">
+                            <tr>
+                                <td colspan="5" class="px-6 py-8 text-center text-gray-400 bg-white">
+                                    Sin eventos registrados hoy
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            </div> <!-- FIN SECCIÓN DASHBOARD -->
+
+            <!-- SECCIÓN 2: NUEVO VEHÍCULO -->
+            <div id="section-nuevo-vehiculo" class="app-section hidden">
+                <header class="mb-6"><h2 class="text-2xl font-bold text-brand-dark">Registrar Nuevo Vehículo</h2></header>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-8">
+                    <form id="form-registro" onsubmit="submitNuevoVehiculo(event)" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <label class="block text-sm font-medium text-brand-medium mb-2">Nombre Completo</label>
+                            <input type="text" id="nv_nombre" required class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-active focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-brand-medium mb-2">Matrícula (ID)</label>
+                            <input type="text" id="nv_matricula" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-active focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-brand-medium mb-2">Rol</label>
+                            <select id="nv_rol" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-active focus:outline-none">
+                                <option value="Alumno">Alumno</option>
+                                <option value="Docente">Docente</option>
+                                <option value="Administrativo">Administrativo</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-brand-medium mb-2">Teléfono</label>
+                            <input type="text" id="nv_telefono" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-active focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-brand-medium mb-2">Placa (Importante)</label>
+                            <input type="text" id="nv_placa" required placeholder="Ej: AAA123" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-active focus:outline-none uppercase">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-brand-medium mb-2">Tipo de Vehículo</label>
+                            <select id="nv_tipo" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-active focus:outline-none">
+                                <option value="Carro">Automóvil</option>
+                                <option value="Moto">Motocicleta</option>
+                                <option value="Camioneta">Camioneta</option>
+                            </select>
+                        </div>
+                        <div class="md:col-span-2 flex justify-end mt-4">
+                            <button type="submit" class="bg-brand-active hover:bg-brand-medium text-white font-bold py-3 px-8 rounded-lg transition-colors">
+                                Guardar Registro
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- SECCIÓN VEHÍCULOS REGISTRADOS -->
+            <div id="section-vehiculos" class="app-section hidden space-y-6">
+                <header class="mb-6"><h2 class="text-2xl font-bold text-brand-dark">Vehículos Registrados</h2></header>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm text-gray-600">
+                            <thead class="bg-gray-50 text-gray-500 uppercase text-xs">
+                                <tr>
+                                    <th class="px-6 py-4 font-semibold">Placa</th>
+                                    <th class="px-6 py-4 font-semibold">Propietario / Rol</th>
+                                    <th class="px-6 py-4 font-semibold">Tipo / Modelo</th>
+                                    <th class="px-6 py-4 font-semibold">Fecha Registro</th>
+                                    <th class="px-6 py-4 font-semibold">Estado</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tabla-vehiculos">
+                                <tr><td colspan="5" class="px-6 py-8 text-center text-gray-400">Cargando vehículos...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SECCIÓN VISITANTES -->
+            <div id="section-visitantes" class="app-section hidden space-y-6">
+                <header class="mb-6"><h2 class="text-2xl font-bold text-brand-dark">Historial de Visitantes</h2></header>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm text-gray-600">
+                            <thead class="bg-gray-50 text-gray-500 uppercase text-xs">
+                                <tr>
+                                    <th class="px-6 py-4 font-semibold">Hora Entrada</th>
+                                    <th class="px-6 py-4 font-semibold">Placa</th>
+                                    <th class="px-6 py-4 font-semibold">Nombre</th>
+                                    <th class="px-6 py-4 font-semibold">Modelo</th>
+                                    <th class="px-6 py-4 font-semibold">Motivo</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tabla-visitantes">
+                                <tr><td colspan="5" class="px-6 py-8 text-center text-gray-400">Cargando visitantes...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SECCIÓN REGISTRAR VISITANTE -->
+            <div id="section-registrar-visitante" class="app-section hidden">
+                <header class="mb-6"><h2 class="text-2xl font-bold text-brand-dark">Registrar Nuevo Visitante</h2></header>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-8">
+                    <form id="form-visitante" onsubmit="submitVisitante(event)" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <label class="block text-sm font-medium text-brand-medium mb-2">Nombre</label>
+                            <input type="text" id="rv_nombre" required class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-active focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-brand-medium mb-2">Apellidos</label>
+                            <input type="text" id="rv_apellidos" required class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-active focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-brand-medium mb-2">Placa de Vehículo</label>
+                            <input type="text" id="rv_placa" required placeholder="Ej: AAA123" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-active focus:outline-none uppercase">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-brand-medium mb-2">Modelo de Vehículo (Opcional)</label>
+                            <input type="text" id="rv_modelo" placeholder="Ej: Nissan Versa Blanco" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-active focus:outline-none">
+                        </div>
+                        <div class="md:col-span-2">
+                            <label class="block text-sm font-medium text-brand-medium mb-2">Motivo de Visita</label>
+                            <input type="text" id="rv_motivo" required placeholder="Ej: Proveedor, Entrega, Familiar" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-active focus:outline-none">
+                        </div>
+                        <div class="md:col-span-2 flex justify-end mt-4">
+                            <button type="submit" class="bg-brand-active hover:bg-brand-medium text-white font-bold py-3 px-8 rounded-lg transition-colors">
+                                Autorizar Acceso
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- SECCIÓN 3: REPORTES -->
+            <div id="section-reportes" class="app-section hidden">
+                <header class="mb-6"><h2 class="text-2xl font-bold text-brand-dark">Generar Reportes PDF</h2></header>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-8">
+                    <form onsubmit="submitReporte(event)" class="max-w-md">
+                        <label class="block text-sm font-medium text-brand-medium mb-2">Fecha del Reporte</label>
+                        <input type="date" id="rep_fecha" required class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-active focus:outline-none mb-6">
+                        <button type="submit" class="w-full flex justify-center items-center gap-2 bg-red-500 hover:bg-red-600 text-white font-bold py-3 px-8 rounded-lg transition-colors">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                            Descargar PDF
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- SECCIÓN CREAR USUARIOS -->
+            <div id="section-usuarios" class="app-section hidden">
+                <header class="mb-6"><h2 class="text-2xl font-bold text-brand-dark">Crear Nuevo Usuario (Admin)</h2></header>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-8">
+                    <form id="form-usuario" onsubmit="submitNuevoUsuario(event)" class="max-w-md">
+                        <div class="mb-4">
+                            <label class="block text-sm font-medium text-brand-medium mb-2">Nombre de Usuario</label>
+                            <input type="text" id="nu_username" required class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-active focus:outline-none">
+                        </div>
+                        <div class="mb-4">
+                            <label class="block text-sm font-medium text-brand-medium mb-2">Contraseña</label>
+                            <input type="password" id="nu_password" required class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-active focus:outline-none">
+                        </div>
+                        <div class="mb-6">
+                            <label class="block text-sm font-medium text-brand-medium mb-2">Rol</label>
+                            <select id="nu_rol" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-active focus:outline-none">
+                                <option value="USER">Usuario Estándar</option>
+                                <option value="ADMIN">Administrador</option>
+                            </select>
+                        </div>
+                        <button type="submit" class="w-full bg-brand-active hover:bg-brand-medium text-white font-bold py-3 px-8 rounded-lg transition-colors">Registrar Usuario</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- SECCIÓN ENTRENAMIENTO -->
+            <div id="section-entrenamiento" class="app-section hidden">
+                <header class="mb-6"><h2 class="text-2xl font-bold text-brand-dark">Entrenamiento del Modelo YOLOv8</h2></header>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-8">
+                    <div class="max-w-xl">
+                        <p class="text-gray-600 mb-6">Inicia el proceso de re-entrenamiento del modelo de detección de placas utilizando los últimos datos recopilados.</p>
+                        <button id="btn-iniciar-entrenamiento" onclick="iniciarEntrenamiento()" class="flex items-center justify-center gap-2 bg-purple-600 hover:bg-purple-700 text-white font-bold py-3 px-8 rounded-lg transition-colors w-full md:w-auto">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                            Iniciar Entrenamiento
+                        </button>
+                        <div id="status-entrenamiento" class="mt-4 text-sm font-medium hidden"></div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script>
+        // ============================================
+        // SISTEMA DE NAVEGACIÓN (Pestañas)
+        // ============================================
+        function switchTab(tabId) {
+            document.querySelectorAll('.app-section').forEach(el => el.classList.add('hidden'));
+            document.getElementById('section-' + tabId).classList.remove('hidden');
+            
+            document.querySelectorAll('.sidebar-link').forEach(el => {
+                el.classList.remove('bg-brand-active', 'text-white');
+                el.classList.add('text-gray-400');
+            });
+            
+            const activeBtn = document.getElementById('btn-' + tabId);
+            if(activeBtn) {
+                activeBtn.classList.remove('text-gray-400');
+                activeBtn.classList.add('bg-brand-active', 'text-white');
+            }
+
+            // Cargar datos dinámicos si se entra a ciertas pestañas
+            if (tabId === 'vehiculos') fetchVehiculos();
+            if (tabId === 'visitantes') fetchVisitantes();
+        }
+
+        // Lógica sencilla para consumir la API de Flask y actualizar el Dashboard
+        async function updateDashboard() {
+            try {
+                const response = await fetch('/api/stats');
+                const data = await response.json();
+
+                // Actualizar tarjetas
+                document.getElementById('stat-accesos').innerText = data.stats.accesos_hoy;
+                document.getElementById('stat-permitidos').innerText = data.stats.permitidos_hoy;
+                document.getElementById('stat-alertas').innerText = data.stats.alertas_hoy;
+                document.getElementById('stat-pendientes').innerText = data.stats.pendientes;
+
+                // Actualizar Tabla
+                const tabla = document.getElementById('tabla-eventos');
+                if (data.eventos.length > 0) {
+                    let htmlContent = '';
+                    data.eventos.forEach(evento => {
+                        const estadoColor = evento.estado === 'Permitido' ? 'text-green-600 bg-green-100' : 'text-red-600 bg-red-100';
+                        htmlContent += `
+                            <tr class="border-b border-gray-50 hover:bg-gray-50 transition-colors">
+                                <td class="px-6 py-3 font-medium text-brand-dark">${evento.hora}</td>
+                                <td class="px-6 py-3 font-mono text-brand-active font-bold">${evento.placa}</td>
+                                <td class="px-6 py-3">${evento.tipo}</td>
+                                <td class="px-6 py-3">
+                                    <span class="px-2 py-1 text-xs font-bold rounded-full ${estadoColor}">${evento.estado}</span>
+                                </td>
+                                <td class="px-6 py-3 text-gray-500 text-xs">${evento.motivo || '-'}</td>
+                            </tr>
+                        `;
+                    });
+                    tabla.innerHTML = htmlContent;
+                }
+            } catch (error) {
+                console.error("Error obteniendo datos del dashboard:", error);
+            }
+        }
+
+        // Ejecutar al cargar y actualizar cada 10 segundos
+        updateDashboard();
+        setInterval(updateDashboard, 10000);
+
+        // ============================================
+        // REGISTRO DE VEHÍCULOS (Consumo de API)
+        // ============================================
+        async function submitNuevoVehiculo(e) {
+            e.preventDefault();
+            const data = {
+                nombre_completo: document.getElementById('nv_nombre').value,
+                rol: document.getElementById('nv_rol').value,
+                telefono: document.getElementById('nv_telefono').value,
+                matricula: document.getElementById('nv_matricula').value,
+                placa: document.getElementById('nv_placa').value,
+                tipo_vehiculo: document.getElementById('nv_tipo').value
+            };
+            const res = await fetch('/api/registrar', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(data)
+            });
+            const result = await res.json();
+            alert(result.mensaje);
+            if(result.status === 'success') document.getElementById('form-registro').reset();
+        }
+
+        // ============================================
+        // DESCARGA DE REPORTES
+        // ============================================
+        function submitReporte(e) {
+            e.preventDefault();
+            const fecha = document.getElementById('rep_fecha').value;
+            // Abrir el endpoint de PDF en una nueva pestaña provocará la descarga del archivo
+            window.open(`/api/reporte_diario?fecha=${fecha}&formato=pdf`, '_blank');
+        }
+
+        // ============================================
+        // DATOS DE VEHÍCULOS REGISTRADOS
+        // ============================================
+        async function fetchVehiculos() {
+            try {
+                const res = await fetch('/api/vehiculos');
+                const vehiculos = await res.json();
+                const tabla = document.getElementById('tabla-vehiculos');
+                tabla.innerHTML = '';
+                
+                if(vehiculos.length === 0) {
+                    tabla.innerHTML = '<tr><td colspan="5" class="px-6 py-8 text-center text-gray-400">No hay vehículos registrados</td></tr>';
+                    return;
+                }
+
+                let htmlContent = '';
+                vehiculos.forEach(v => {
+                    const statusBadge = v.activo 
+                        ? `<span class="px-2 py-1 text-xs font-bold rounded-full text-green-600 bg-green-100">Activo</span>`
+                        : `<span class="px-2 py-1 text-xs font-bold rounded-full text-red-600 bg-red-100">Inactivo</span>`;
+                    
+                    htmlContent += `
+                        <tr class="border-b border-gray-50 hover:bg-gray-50 transition-colors">
+                            <td class="px-6 py-3 font-mono text-brand-active font-bold">${v.placa}</td>
+                            <td class="px-6 py-3 text-brand-dark font-medium">${v.nombre} <br><span class="text-xs text-gray-500">${v.rol}</span></td>
+                            <td class="px-6 py-3">${v.tipo} / ${v.modelo || 'N/A'}</td>
+                            <td class="px-6 py-3 text-gray-500">${v.fecha_alta}</td>
+                            <td class="px-6 py-3">${statusBadge}</td>
+                        </tr>
+                    `;
+                });
+                tabla.innerHTML = htmlContent;
+            } catch (err) { console.error(err); }
+        }
+
+        // ============================================
+        // HISTORIAL Y REGISTRO DE VISITANTES
+        // ============================================
+        async function fetchVisitantes() {
+            try {
+                const res = await fetch('/api/visitantes');
+                const visitantes = await res.json();
+                const tabla = document.getElementById('tabla-visitantes');
+                tabla.innerHTML = '';
+                
+                if(visitantes.length === 0) {
+                    tabla.innerHTML = '<tr><td colspan="5" class="px-6 py-8 text-center text-gray-400">No hay visitantes recientes</td></tr>';
+                    return;
+                }
+
+                let htmlContent = '';
+                visitantes.forEach(v => {
+                    htmlContent += `
+                        <tr class="border-b border-gray-50 hover:bg-gray-50 transition-colors">
+                            <td class="px-6 py-3 font-medium text-brand-dark">${v.hora_entrada}</td>
+                            <td class="px-6 py-3 font-mono text-brand-active font-bold">${v.placa}</td>
+                            <td class="px-6 py-3 text-brand-dark">${v.nombre}</td>
+                            <td class="px-6 py-3 text-gray-500">${v.modelo || 'N/A'}</td>
+                            <td class="px-6 py-3 text-gray-500">${v.motivo}</td>
+                        </tr>
+                    `;
+                });
+                tabla.innerHTML = htmlContent;
+            } catch (err) { console.error(err); }
+        }
+
+        async function submitVisitante(e) {
+            e.preventDefault();
+            const data = {
+                nombre: document.getElementById('rv_nombre').value,
+                apellidos: document.getElementById('rv_apellidos').value,
+                placa: document.getElementById('rv_placa').value,
+                modelo: document.getElementById('rv_modelo').value,
+                motivo: document.getElementById('rv_motivo').value
+            };
+            const res = await fetch('/api/registrar_visitante', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(data)
+            });
+            const result = await res.json();
+            alert(result.mensaje);
+            if(result.status === 'success') {
+                document.getElementById('form-visitante').reset();
+                switchTab('visitantes'); // Mover automáticamente a la vista de visitantes
+            }
+        }
+
+        // ============================================
+        // CREACIÓN DE USUARIOS
+        // ============================================
+        async function submitNuevoUsuario(e) {
+            e.preventDefault();
+            const data = {
+                username: document.getElementById('nu_username').value,
+                password: document.getElementById('nu_password').value,
+                rol: document.getElementById('nu_rol').value
+            };
+            try {
+                const res = await fetch('/api/usuarios', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(data)
+                });
+                const result = await res.json();
+                alert(result.mensaje);
+                if(result.status === 'success') document.getElementById('form-usuario').reset();
+            } catch (err) { alert("Error al crear usuario."); }
+        }
+
+        // ============================================
+        // INICIAR ENTRENAMIENTO
+        // ============================================
+        async function iniciarEntrenamiento() {
+            if(!confirm("¿Estás seguro de iniciar el entrenamiento? Esto puede afectar momentáneamente el rendimiento.")) return;
+            
+            const btn = document.getElementById('btn-iniciar-entrenamiento');
+            const statusDiv = document.getElementById('status-entrenamiento');
+            btn.disabled = true; btn.classList.add('opacity-50', 'cursor-not-allowed');
+            statusDiv.classList.remove('hidden');
+            statusDiv.className = 'mt-4 text-sm font-medium text-blue-600';
+            statusDiv.innerText = '⏳ Solicitando inicio de entrenamiento...';
+
+            try {
+                const res = await fetch('/api/entrenar', { method: 'POST' });
+                const result = await res.json();
+                statusDiv.className = result.status === 'success' ? 'mt-4 text-sm font-medium text-green-600' : 'mt-4 text-sm font-medium text-red-600';
+                statusDiv.innerText = result.status === 'success' ? `✅ ${result.mensaje}` : `❌ Error: ${result.mensaje}`;
+                if (result.status !== 'success') { btn.disabled = false; btn.classList.remove('opacity-50', 'cursor-not-allowed'); }
+            } catch (err) {
+                statusDiv.className = 'mt-4 text-sm font-medium text-red-600';
+                statusDiv.innerText = '❌ Error de conexión.';
+                btn.disabled = false; btn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        }
+
+        // ============================================
+        // CONTROL DE CÁMARA
+        // ============================================
+        let isCameraPaused = false;
+        async function toggleCamera() {
+            try {
+                const res = await fetch('/api/camera/toggle', { method: 'POST' });
+                const data = await res.json();
+                isCameraPaused = data.paused;
+                
+                const btn = document.getElementById('btn-toggle-cam');
+                const badge = document.getElementById('cam-status-badge');
+                
+                if (isCameraPaused) {
+                    btn.innerText = '▶ Reanudar';
+                    badge.className = 'bg-gray-100 text-gray-600 text-xs font-bold px-2 py-1 rounded-full flex items-center gap-1';
+                    badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-gray-500"></span> PAUSADA';
+                } else {
+                    btn.innerText = '⏸ Pausar';
+                    badge.className = 'bg-red-100 text-red-600 text-xs font-bold px-2 py-1 rounded-full flex items-center gap-1 animate-pulse';
+                    badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-red-600"></span> EN VIVO';
+                }
+            } catch(e) {
+                console.error("Error al pausar/reanudar la cámara:", e);
+            }
+        }
+
+        // ============================================
+        // ACTUALIZACIÓN EN VIVO DEL ÚLTIMO EVENTO (COLORES)
+        // ============================================
+        const socket = io();
+
+        socket.on('video_frame', function(data) {
+            const img = document.getElementById('camera-stream');
+            img.src = data.image;
+            img.style.display = 'block';
+            document.getElementById('cam-error').style.display = 'none';
+        });
+
+        socket.on('new_scan', function(info) {
+            // Actualizar textos instantáneamente
+            document.getElementById('txt-placa').innerText = info.placa || "N/A";
+            document.getElementById('txt-estado').innerText = info.estado || "-";
+            document.getElementById('txt-nombre').innerText = info.nombre || "-";
+            document.getElementById('txt-tipo').innerText = (info.tipo + ' - ' + info.modelo) || "-";
+            document.getElementById('txt-hora').innerText = info.hora || "-";
+            
+            let carIcon = document.getElementById('car-icon');
+            let panelBg = document.getElementById('panel-bg');
+            let headerBg = document.getElementById('panel-header');
+            let titleText = document.getElementById('panel-title');
+            let txtPlaca = document.getElementById('txt-placa');
+            let txtEstado = document.getElementById('txt-estado');
+            
+            if (info.color === 'green') {
+                carIcon.className = "w-24 h-24 text-green-500 mb-4 transition-colors duration-500";
+                panelBg.className = "flex-1 p-6 flex flex-col items-center justify-center text-center transition-colors duration-500 bg-green-50";
+                headerBg.className = "p-4 border-b border-green-200 transition-colors duration-500 bg-green-100";
+                titleText.className = "font-bold text-green-800";
+                txtEstado.className = "text-lg font-bold text-green-600 mb-4 uppercase";
+                txtPlaca.className = "text-3xl font-bold tracking-widest text-green-800 bg-white px-4 py-2 border-2 border-green-400 rounded-md mb-2 shadow-sm uppercase";
+            } else if (info.color === 'orange') {
+                carIcon.className = "w-24 h-24 text-orange-500 mb-4 transition-colors duration-500";
+                panelBg.className = "flex-1 p-6 flex flex-col items-center justify-center text-center transition-colors duration-500 bg-orange-50";
+                headerBg.className = "p-4 border-b border-orange-200 transition-colors duration-500 bg-orange-100";
+                titleText.className = "font-bold text-orange-800";
+                txtEstado.className = "text-lg font-bold text-orange-600 mb-4 uppercase";
+                txtPlaca.className = "text-3xl font-bold tracking-widest text-orange-800 bg-white px-4 py-2 border-2 border-orange-400 rounded-md mb-2 shadow-sm uppercase";
+            } else if (info.color === 'red') {
+                carIcon.className = "w-24 h-24 text-red-500 mb-4 transition-colors duration-500";
+                panelBg.className = "flex-1 p-6 flex flex-col items-center justify-center text-center transition-colors duration-500 bg-red-50";
+                headerBg.className = "p-4 border-b border-red-200 transition-colors duration-500 bg-red-100";
+                titleText.className = "font-bold text-red-800";
+                txtEstado.className = "text-lg font-bold text-red-600 mb-4 uppercase";
+                txtPlaca.className = "text-3xl font-bold tracking-widest text-red-800 bg-white px-4 py-2 border-2 border-red-400 rounded-md mb-2 shadow-sm uppercase";
+            }
+        });
+    </script>
+</body>
+</html>

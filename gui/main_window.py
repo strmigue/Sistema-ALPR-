@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 import threading
 import queue
 import sys
@@ -9,6 +9,7 @@ from PIL import Image, ImageTk, ImageDraw, ImageFont
 import cv2
 from datetime import datetime
 from bson.objectid import ObjectId # Importante para guardar el ID como en tu BD
+from pymongo import ReturnDocument
 from gui.user_manager import UserManagerWindow
 
 # Añadir el directorio raíz al path de Python
@@ -25,6 +26,7 @@ except ImportError:
     from alpr import alprSystem
 from alpr import plate_tracker
 from alpr import utils
+from server.report_generator import generar_pdf_accesos
 
 
 class LoginWindow:
@@ -248,6 +250,7 @@ class SistemaALPR:
         self.crear_card(row1, "📸", "Detección en Vivo", "Captura y reconoce placas en tiempo real", "#004990", lambda: self.master.after(0, self.abrir_detectar_hilo))
         self.crear_card(row1, "🔍", "Consultar Registros", "Busca placas y consulta historial de detecciones", "#009F40", self.abrir_buscar)
         self.crear_card(row1, "📝", "Registrar Vehículo", "Dar de alta placas y datos del padrón", "#17a2b8", self.abrir_registro_vehiculo)
+        self.crear_card(row1, "📅", "Reporte Diario", "Generar PDF con accesos del día", "#e83e8c", self.abrir_reporte_diario)
 
         row2 = tk.Frame(cards_frame, bg=self.gris_claro)
         row2.pack(fill="x", pady=10)
@@ -311,15 +314,20 @@ class SistemaALPR:
     def abrir_registro_vehiculo(self):
         ventana = tk.Toplevel(self.master)
         ventana.title("Registrar Vehículo Autorizado")
-        ventana.geometry("450x650")
+        ventana.geometry("450x700")
         ventana.configure(bg=self.blanco)
-        self.centrar_ventana(ventana, 450, 650)
+        self.centrar_ventana(ventana, 450, 700)
         
         tk.Label(ventana, text="📝 REGISTRO VEHICULAR", bg=self.azul, fg=self.blanco, font=("Segoe UI", 14, "bold"), pady=15).pack(fill="x")
         
         form_frame = tk.Frame(ventana, bg=self.blanco, padx=30, pady=10)
         form_frame.pack(fill="both", expand=True)
         
+        # Nombre Completo (OBLIGATORIO)
+        tk.Label(form_frame, text="* Nombre Completo:", bg=self.blanco, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(5,5))
+        nombre_var = tk.StringVar()
+        tk.Entry(form_frame, textvariable=nombre_var, font=("Segoe UI", 12), bd=2, relief="solid").pack(fill="x")
+
         # Placa o Serie (OBLIGATORIO)
         tk.Label(form_frame, text="* Placa o Serie:", bg=self.blanco, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(5,5))
         placa_var = tk.StringVar()
@@ -360,6 +368,7 @@ class SistemaALPR:
         tipo_combo.pack(fill="x")
         
         def guardar_vehiculo():
+            nombre = nombre_var.get().strip()
             placa = placa_var.get().upper().strip()
             id_miembro = id_miembro_var.get().strip()
             telefono = telefono_var.get().strip()
@@ -369,35 +378,32 @@ class SistemaALPR:
             if rol == "Otro":
                 rol = rol_otro_var.get().strip()
             
-            if not placa:
-                messagebox.showwarning("Dato Requerido", "Por favor ingresa la Placa o Serie.")
+            if not placa or not nombre:
+                messagebox.showwarning("Dato Requerido", "Por favor ingresa el Nombre y la Placa.")
                 return
                 
             try:
-                # Construimos los datos a actualizar
-                campos_a_actualizar = {
-                    "placa": placa,
-                    "rol_miembro": rol.upper(),
-                    "esta_activo": True,
-                    "tipo_vehiculo": tipo
+                query_persona = {"matricula": id_miembro} if id_miembro else {"nombre_completo": nombre}
+                update_persona = {
+                    "$set": {"nombre_completo": nombre, "rol": rol.upper(), "telefono": telefono, "esta_activo": True},
+                    "$setOnInsert": {"fecha_registro": datetime.utcnow()}
                 }
-                
-                if telefono: campos_a_actualizar["telefono"] = telefono
-                
                 if id_miembro:
-                    try: campos_a_actualizar["id_miembro"] = ObjectId(id_miembro)
-                    except: campos_a_actualizar["id_miembro"] = id_miembro # Fallback por si escriben texto normal
-
-                # Usamos $setOnInsert para guardar la fecha_alta SOLO la primera vez que se crea (evita sobreescribir fechas viejas)
-                self.db.db.placas_autorizadas.update_one(
+                    update_persona["$set"]["matricula"] = id_miembro
+                    
+                persona_doc = self.db.db.personas.find_one_and_update(
+                    query_persona, update_persona, upsert=True, return_document=ReturnDocument.AFTER
+                )
+                
+                self.db.db.vehiculos.update_one(
                     {"placa": placa},
                     {
-                        "$set": campos_a_actualizar,
-                        "$setOnInsert": {"fecha_alta": datetime.utcnow()} 
+                        "$set": {"tipo_vehiculo": tipo, "esta_activo": True, "id_persona": persona_doc["_id"]},
+                        "$setOnInsert": {"fecha_alta": datetime.utcnow()}
                     },
                     upsert=True
                 )
-                messagebox.showinfo("Éxito", f"El vehículo '{placa}' ha sido registrado correctamente.")
+                messagebox.showinfo("Éxito", f"El vehículo '{placa}' de '{nombre}' ha sido registrado.")
                 ventana.destroy()
             except Exception as e:
                 messagebox.showerror("Error de Base de Datos", str(e))
@@ -455,6 +461,75 @@ class SistemaALPR:
         
         ttk.Button(ventana, text="Cerrar", command=ventana.destroy).pack(pady=20)
 
+    def abrir_reporte_diario(self):
+        ventana = tk.Toplevel(self.master)
+        ventana.title("Reporte Diario de Accesos")
+        ventana.geometry("1000x600")
+        ventana.configure(bg=self.blanco)
+        self.centrar_ventana(ventana, 1000, 600)
+
+        top_frame = tk.Frame(ventana, bg=self.blanco)
+        top_frame.pack(fill="x", padx=20, pady=15)
+
+        lbl_titulo = tk.Label(top_frame, text=f"📅 Accesos de Hoy ({datetime.now().strftime('%d/%m/%Y')})", bg=self.blanco, fg=self.azul, font=("Segoe UI", 16, "bold"))
+        lbl_titulo.pack(side="left")
+
+        def descargar_pdf():
+            try:
+                hoy = datetime.now()
+                registros = self.db.get_daily_access_report(hoy)
+                
+                if not registros:
+                    messagebox.showwarning("Sin datos", "No hay registros para generar el PDF hoy.")
+                    return
+
+                ruta_guardado = filedialog.asksaveasfilename(defaultextension=".pdf", initialfile=f"Reporte_Accesos_{hoy.strftime('%Y%m%d')}.pdf", title="Guardar PDF como...", filetypes=[("Archivos PDF", "*.pdf")])
+                if ruta_guardado:
+                    with open(ruta_guardado, "wb") as f:
+                        f.write(generar_pdf_accesos(registros, hoy))
+                    messagebox.showinfo("Éxito", f"✅ PDF descargado correctamente en:\n{ruta_guardado}")
+            except Exception as e:
+                messagebox.showerror("Error", f"No se pudo generar el PDF: {e}")
+
+        btn_pdf = tk.Button(top_frame, text="📄 Descargar PDF", bg="#dc3545", fg=self.blanco, font=("Segoe UI", 11, "bold"), bd=0, cursor="hand2", padx=15, pady=8, command=descargar_pdf)
+        btn_pdf.pack(side="right")
+
+        main_frame = tk.Frame(ventana, bg=self.blanco, padx=20, pady=10)
+        main_frame.pack(fill="both", expand=True)
+
+        columnas = ("Hora", "Placa", "Tipo", "Nombre", "Estado")
+        tabla = ttk.Treeview(main_frame, columns=columnas, show="headings", height=20)
+        
+        for col in columnas:
+            tabla.heading(col, text=col.upper())
+        
+        tabla.column("Hora", width=100, anchor="center")
+        tabla.column("Placa", width=120, anchor="center")
+        tabla.column("Tipo", width=150, anchor="center")
+        tabla.column("Nombre", width=300, anchor="w")
+        tabla.column("Estado", width=150, anchor="center")
+        
+        scrollbar = ttk.Scrollbar(main_frame, orient="vertical", command=tabla.yview)
+        tabla.configure(yscrollcommand=scrollbar.set)
+        
+        tabla.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        
+        registros_hoy = self.db.get_daily_access_report(datetime.now())
+        
+        for r in registros_hoy:
+            hora = r.get("hora_entrada").strftime("%H:%M:%S") if r.get("hora_entrada") else "N/A"
+            placa = r.get("placa_detectada", "N/A")
+            tipo = r.get("tipo", "N/A")
+            
+            info = r.get("info_adicional", {})
+            nombre = info.get("nombre", "No registrado")
+            if not nombre: nombre = "No registrado"
+            
+            estado = "✅ Autorizado" if r.get("fue_autorizado") else f"❌ Denegado ({r.get('motivo_denegacion', '')})"
+            
+            tabla.insert("", "end", values=(hora, placa, tipo, nombre, estado))
+
     def abrir_detectar_hilo(self):
         if self.running_camera:
             messagebox.showwarning("Atención", "Ya hay una sesión de detección activa")
@@ -487,7 +562,7 @@ class SistemaALPR:
         self.status_detection = tk.StringVar(value="🟢 Sistema listo para detectar")
         tk.Label(video_panel, textvariable=self.status_detection, bg=self.blanco, fg=self.azul, font=("Segoe UI", 11, "bold"), pady=10).pack(fill="x")
 
-        right_panel = tk.Frame(content_frame, bg=self.blanco, bd=1, relief="solid", width=300)
+        right_panel = tk.Frame(content_frame, bg=self.blanco, bd=1, relief="solid", width=500)
         right_panel.pack(side="right", fill="both", expand=False)
         right_panel.pack_propagate(False)
 
@@ -503,10 +578,15 @@ class SistemaALPR:
         list_frame = tk.Frame(right_panel, bg=self.blanco)
         list_frame.pack(fill="both", expand=True, padx=10, pady=(0, 10))
 
-        columns = ("Placa", "Hora")
+        columns = ("Placa", "Hora", "Estado", "Propietario")
         self.plates_tree = ttk.Treeview(list_frame, columns=columns, show="headings", height=15)
         self.plates_tree.heading("Placa", text="PLACA"); self.plates_tree.heading("Hora", text="HORA")
-        self.plates_tree.column("Placa", width=120, anchor="center"); self.plates_tree.column("Hora", width=80, anchor="center")
+        self.plates_tree.heading("Estado", text="ESTADO"); self.plates_tree.heading("Propietario", text="PROPIETARIO")
+        self.plates_tree.column("Placa", width=100, anchor="center"); self.plates_tree.column("Hora", width=70, anchor="center")
+        self.plates_tree.column("Estado", width=120, anchor="center"); self.plates_tree.column("Propietario", width=170, anchor="center")
+        
+        self.plates_tree.tag_configure('autorizado', background='#c8e6c9', foreground='black')
+        self.plates_tree.tag_configure('denegado', background='#ffcdd2', foreground='black')
         
         scrollbar = ttk.Scrollbar(list_frame, orient="vertical", command=self.plates_tree.yview)
         self.plates_tree.configure(yscrollcommand=scrollbar.set)
@@ -536,7 +616,18 @@ class SistemaALPR:
         try:
             detecciones = self.db.get_today_detections(self.user_id)
             for item in self.plates_tree.get_children(): self.plates_tree.delete(item)
-            for det in detecciones: self.plates_tree.insert("", 0, values=(det.get("plate", ""), det.get("time", "")))
+            for det in detecciones: 
+                plate = det.get("plate", "")
+                info = self.db.search_plate_data(plate)
+                if info:
+                    nombre = info.get("nombre", "Desconocido")
+                    estado = "✅ Autorizado"
+                    tag = 'autorizado'
+                else:
+                    nombre = "NO REGISTRADO"
+                    estado = "❌ Denegado"
+                    tag = 'denegado'
+                self.plates_tree.insert("", 0, values=(plate, det.get("time", ""), estado, nombre), tags=(tag,))
             self.counter_var.set(str(len(detecciones)))
         except Exception as e: print(f"Error cargando placas del turno: {e}")
 
@@ -583,9 +674,21 @@ class SistemaALPR:
                             timestamp_str = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
                             cv2.imwrite(f"captures/{plate_text}_{timestamp_str}.jpg", confirmed_plate['crop'])
 
-                        self.db.log_plate_detection(plate_text, vehicle_type, self.user_id, self.user["username"])
+                        fecha_actual = datetime.now().strftime("%Y-%m-%d")
                         hora_actual = datetime.now().strftime("%H:%M:%S")
-                        self.master.after(0, lambda p=plate_text, h=hora_actual: self.plates_tree.insert("", 0, values=(p, h)))
+                        self.db.check_and_update_plate(fecha_actual, hora_actual, plate_text, vehicle_type, self.user_id, self.user["username"])
+                        
+                        info_vehiculo = self.db.search_plate_data(plate_text)
+                        if info_vehiculo:
+                            nombre = info_vehiculo.get("nombre", "Desconocido")
+                            estado = "✅ Autorizado"
+                            color_tag = 'autorizado'
+                        else:
+                            nombre = "NO REGISTRADO"
+                            estado = "❌ Denegado"
+                            color_tag = 'denegado'
+                            
+                        self.master.after(0, lambda p=plate_text, h=hora_actual, e=estado, n=nombre, tag=color_tag: self.plates_tree.insert("", 0, values=(p, h, e, n), tags=(tag,)))
                 
                 # Actualizar los resultados para el dibujo visual
                 while not self.result_queue.empty():
@@ -611,13 +714,20 @@ class SistemaALPR:
             self.master.after(0, lambda msg=f"Error ALPR: {e}": self.update_status(msg, "red"))
             return
 
-        cap = cv2.VideoCapture(0)
+        # ========================================================
+        # CONFIGURACIÓN DE LA CÁMARA (WEBCAM O RTSP DE CASETA)
+        # ========================================================
+        # Para tu webcam USB usa: 0
+        # Para Epcom/Hikvision usa: "rtsp://admin:TuPassword@192.168.1.64:554/Streaming/Channels/101"
+        camera_source = "http://10.10.252.3:8080/video"  # <-- IMPORTANTE: Debe ir entre comillas
+        
+        cap = cv2.VideoCapture(camera_source)
         if not cap.isOpened():
             self.master.after(0, lambda: self.update_status("Error: Cámara no accesible", "red"))
             return
 
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)  
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480) 
+        # cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640) # Removido: Las cámaras IP imponen su propia resolución
+        # cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480) 
 
         # Iniciar el trabajador en Background
         threading.Thread(target=self.process_frames_worker, args=(alpr,), daemon=True).start()
@@ -678,11 +788,14 @@ class SistemaALPR:
         
     def stop_camera(self):
         self.running_camera = False
-        time.sleep(0.3)
+        # Se elimina el time.sleep(0.3) que congelaba la aplicación entera
         try:
             if hasattr(self, '_counter_id') and self.camera_window:
                 self.camera_window.after_cancel(self._counter_id)
-            if self.camera_window and self.camera_window.winfo_exists(): self.camera_window.destroy()
+            
+            # Le decimos a Tkinter que cierre la ventana en 300ms de forma asíncrona
+            if self.camera_window and self.camera_window.winfo_exists(): 
+                self.camera_window.after(300, self.camera_window.destroy)
             self.camera_window = None
         except Exception: pass
 
@@ -778,14 +891,20 @@ class SistemaALPR:
         stats = self.db.get_plate_statistics(plate)
         history = self.db.search_plate_history(plate, limit=50)
         
-        vehiculo_registrado = self.db.db.placas_autorizadas.find_one({"placa": plate})
+        datos_placa = self.db.search_plate_data(plate)
         info_registro = ""
+        vehiculo_registrado = False
         
-        if vehiculo_registrado:
-            rol = vehiculo_registrado.get('rol_miembro', 'N/A')
-            tel = vehiculo_registrado.get('telefono', 'N/A')
-            tipo = vehiculo_registrado.get('tipo_vehiculo', 'N/A')
-            info_registro = f"📋 ROL: {rol} | Teléfono: {tel} | Vehículo: {tipo}\n\n"
+        if datos_placa:
+            vehiculo_registrado = True
+            nombre = datos_placa.get("nombre", "N/A")
+            if datos_placa.get("tipo") == "miembro":
+                rol = datos_placa.get("rol", "N/A")
+                tipo = datos_placa.get("tipo_vehiculo", "N/A")
+                info_registro = f"📋 DUEÑO: {nombre} | ROL: {rol} | Vehículo: {tipo}\n\n"
+            else:
+                motivo = datos_placa.get("motivo", "N/A")
+                info_registro = f"📋 VISITANTE: {nombre} | Motivo: {motivo}\n\n"
         
         if stats:
             info = info_registro + (

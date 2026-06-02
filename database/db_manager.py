@@ -3,6 +3,10 @@ from datetime import datetime, timedelta
 import os
 import glob
 import hashlib
+import bcrypt
+from bson.binary import Binary
+from bson.objectid import ObjectId
+from bson.errors import InvalidId
 
 
 class DBManager:
@@ -11,12 +15,17 @@ class DBManager:
         self.db = None
         
         try:
-            self.client = MongoClient(uri)
+            # TIMEOUT Y CONNECTION POOL: Previene que la app se congele si la BD falla
+            self.client = MongoClient(
+                uri, 
+                serverSelectionTimeoutMS=5000, 
+                maxPoolSize=50
+            )
             self.db = self.client[database]
 
             # Colecciones originales
-            self.miembros = self.db["miembros"]
-            self.placas_autorizadas = self.db["placas_autorizadas"]
+            self.personas = self.db["personas"]
+            self.vehiculos = self.db["vehiculos"]
             self.accesos = self.db["accesos"]
             self.visitantes = self.db["visitantes"]
 
@@ -38,7 +47,8 @@ class DBManager:
     def _crear_admin_default(self):
         """Crear usuario administrador por defecto si no existe"""
         if self.users.count_documents({"username": "admin"}) == 0:
-            hashed = hashlib.sha256("admin123".encode()).hexdigest()
+            admin_pass = os.getenv("ADMIN_PASSWORD", "admin123")
+            hashed = bcrypt.hashpw(admin_pass.encode('utf-8'), bcrypt.gensalt())
             self.users.insert_one({
                 "username": "admin",
                 "password": hashed,
@@ -60,10 +70,29 @@ class DBManager:
         hashed = hashlib.sha256(password.encode()).hexdigest()
         if user.get("password") == hashed:
             return user
+        stored_password = user.get("password")
+        if not stored_password:
+            return None
+
+        password_bytes = password.encode('utf-8')
+
+        # Nuevo método con bcrypt (preferido)
+        if isinstance(stored_password, (bytes, Binary)):
+            if isinstance(stored_password, Binary):
+                stored_password = bytes(stored_password)
+            if bcrypt.checkpw(password_bytes, stored_password):
+                return user
         
         # Intentar con texto plano (compatibilidad)
         if user.get("password") == password:
             return user
+        # Método legacy con SHA256 o texto plano (para migración automática)
+        elif isinstance(stored_password, str):
+            hashed_input = hashlib.sha256(password_bytes).hexdigest()
+            if stored_password == hashed_input or stored_password == password:
+                new_hashed = bcrypt.hashpw(password_bytes, bcrypt.gensalt())
+                self.users.update_one({"_id": user["_id"]}, {"$set": {"password": new_hashed}})
+                return user
         
         return None
 
@@ -75,8 +104,8 @@ class DBManager:
                 if self.users.find_one({"username": data.get("username")}):
                     return {"success": False, "error": "El usuario ya existe"}
                 
-                if "password" in data:
-                    data["password"] = hashlib.sha256(data["password"].encode()).hexdigest()
+                if "password" in data and data.get("password"):
+                    data["password"] = bcrypt.hashpw(data["password"].encode('utf-8'), bcrypt.gensalt())
                 data["creado_en"] = datetime.now()
                 
                 self.users.insert_one(data)
@@ -86,7 +115,7 @@ class DBManager:
                 if self.users.find_one({"username": username}):
                     return {"success": False, "error": "El usuario ya existe"}
                 
-                hashed = hashlib.sha256(password.encode()).hexdigest()
+                hashed = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt())
                 self.users.insert_one({
                     "username": username,
                     "password": hashed,
@@ -110,10 +139,16 @@ class DBManager:
     def update_user(self, user_id, data):
         """Actualizar datos de un usuario"""
         try:
-            from bson import ObjectId
-            if "password" in data:
-                data["password"] = hashlib.sha256(data["password"].encode()).hexdigest()
-            self.users.update_one({"_id": ObjectId(user_id)}, {"$set": data})
+            oid = ObjectId(user_id)
+        except InvalidId:
+            return {"success": False, "error": "ID de usuario inválido"}
+            
+        try:
+            if "password" in data and data.get("password"):
+                data["password"] = bcrypt.hashpw(data["password"].encode('utf-8'), bcrypt.gensalt())
+            else:
+                data.pop("password", None) # Evitar guardar una contraseña vacía
+            self.users.update_one({"_id": oid}, {"$set": data})
             return {"success": True}
         except Exception as e:
             return {"success": False, "error": str(e)}
@@ -121,9 +156,13 @@ class DBManager:
     def delete_user(self, user_id):
         """Desactivar un usuario (borrado lógico)"""
         try:
-            from bson import ObjectId
+            oid = ObjectId(user_id)
+        except InvalidId:
+            return {"success": False, "error": "ID de usuario inválido"}
+            
+        try:
             self.users.update_one(
-                {"_id": ObjectId(user_id)},
+                {"_id": oid},
                 {"$set": {"activo": False}}
             )
             return {"success": True}
@@ -160,17 +199,20 @@ class DBManager:
         """Registrar una detección de placa"""
         try:
             ahora = datetime.now()
-            self.plate_logs.insert_one({
+            result = self.plate_logs.insert_one({
                 "plate": plate,
                 "vehicle_type": vehicle_type,
                 "checker_id": user_id,
                 "checker_username": checker_username,
                 "timestamp": ahora,
                 "date": ahora.strftime("%Y-%m-%d"),
-                "time": ahora.strftime("%H:%M:%S")
+                "time": ahora.strftime("%H:%M:%S"),
+                "authorized": None
             })
+            return result.inserted_id
         except Exception as e:
             print(f"Error registrando detección: {e}")
+            return None
 
     def get_today_detections(self, user_id=None):
         """Obtener detecciones del día actual, opcionalmente filtradas por usuario"""
@@ -218,56 +260,54 @@ class DBManager:
 
     # ==================== MÉTODOS ORIGINALES ====================
 
-    def check_and_update_plate(self, fecha, hora, placa, tipo_vehiculo):
+    def check_and_update_plate(self, fecha, hora, placa, tipo_vehiculo, user_id=None, checker_username="sistema"):
         fecha_hora_str = f"{fecha} {hora}"
         ahora = datetime.strptime(fecha_hora_str, "%Y-%m-%d %H:%M:%S")
-        mes_actual = ahora.strftime("%Y-%m")
+
+        # Mejora: Registrar toda detección, sin importar el resultado.
+        log_id = self.log_plate_detection(placa, tipo_vehiculo, user_id, checker_username)
 
         try:
-            placa_autorizada = self.placas_autorizadas.find_one({
-                "placa": placa,
-                "esta_activo": True
-            })
+            vehiculo = self.vehiculos.find_one({"placa": placa})
 
-            if placa_autorizada:
-                id_miembro = placa_autorizada["id_miembro"]
-                rol_miembro = placa_autorizada["rol_miembro"]
-                miembro = self.miembros.find_one({"_id": id_miembro})
+            if vehiculo:
+                # 2. Validar si el vehículo está activo.
+                if not vehiculo.get("esta_activo", False):
+                    if log_id: self.plate_logs.update_one({"_id": log_id}, {"$set": {"authorized": False}})
+                    return {"status": "denegado", "motivo": "VEHICULO_INACTIVO"}
 
-                if miembro:
-                    mes_ultimo = miembro.get("mes_ultimo_acceso", "")
-                    if mes_ultimo == mes_actual:
-                        self.miembros.update_one(
-                            {"_id": id_miembro},
-                            {"$inc": {"contador_entradas": 1}}
-                        )
-                        self.miembros.update_one(
-                            {"_id": id_miembro, "estadisticas_mensuales.mes": mes_actual},
-                            {"$inc": {"estadisticas_mensuales.$.cantidad": 1}}
-                        )
-                    else:
-                        self.miembros.update_one(
-                            {"_id": id_miembro},
-                            {
-                                "$set": {"contador_entradas": 1, "mes_ultimo_acceso": mes_actual},
-                                "$push": {"estadisticas_mensuales": {"mes": mes_actual, "cantidad": 1}}
-                            }
-                        )
+                id_persona = vehiculo.get("id_persona")
+                id_vehiculo = vehiculo["_id"]
+
+                # 3. Validar si la persona asociada existe Y está activa.
+                persona = self.personas.find_one({
+                    "_id": id_persona,
+                    "esta_activo": True
+                })
+
+                if persona:
+                    rol_persona = persona.get("rol", "DESCONOCIDO")
 
                     self.accesos.insert_one({
                         "tipo": "MIEMBRO",
                         "placa_detectada": placa,
                         "caseta": "ACCESO_PRINCIPAL",
                         "hora_entrada": ahora,
-                        "id_miembro": id_miembro,
+                        "id_persona": id_persona,
+                        "id_vehiculo": id_vehiculo,
                         "id_visitante": None,
                         "fue_autorizado": True,
                         "motivo_denegacion": None,
                         "imagen_captura": None
                     })
 
-                    return {"status": "autorizado", "tipo": "miembro", "rol": rol_miembro}
+                    if log_id: self.plate_logs.update_one({"_id": log_id}, {"$set": {"authorized": True}})
+                    return {"status": "autorizado", "tipo": "miembro", "rol": rol_persona}
 
+                else:
+                    # La persona no existe o está inactiva.
+                    if log_id: self.plate_logs.update_one({"_id": log_id}, {"$set": {"authorized": False}})
+                    return {"status": "denegado", "motivo": "PERSONA_INACTIVA"}
             else:
                 visitante_existente = self.visitantes.find_one({
                     "placa": placa,
@@ -280,18 +320,38 @@ class DBManager:
                         "placa_detectada": placa,
                         "caseta": "ACCESO_PRINCIPAL",
                         "hora_entrada": ahora,
-                        "id_miembro": None,
+                        "id_persona": None,
+                        "id_vehiculo": None,
                         "id_visitante": visitante_existente["_id"],
                         "fue_autorizado": True,
                         "motivo_denegacion": None,
                         "imagen_captura": None
                     })
+                    if log_id: self.plate_logs.update_one({"_id": log_id}, {"$set": {"authorized": True}})
                     return {"status": "autorizado", "tipo": "visitante_recurrente"}
                 else:
+                    self.accesos.insert_one({
+                        "tipo": "VISITANTE_NO_REGISTRADO",
+                        "placa_detectada": placa,
+                        "caseta": "ACCESO_PRINCIPAL",
+                        "hora_entrada": ahora,
+                        "id_persona": None,
+                        "id_vehiculo": None,
+                        "id_visitante": None,
+                        "fue_autorizado": False,
+                        "motivo_denegacion": "VISITANTE_NO_REGISTRADO",
+                        "imagen_captura": None
+                    })
+                    if log_id: self.plate_logs.update_one({"_id": log_id}, {"$set": {"authorized": False}})
                     return {"status": "pendiente", "tipo": "visitante_nuevo", "placa": placa}
 
         except Exception as e:
             print(f"❌ Error al registrar movimiento: {e}")
+            if log_id:
+                self.plate_logs.update_one(
+                    {"_id": log_id},
+                    {"$set": {"authorized": False, "error": str(e)}}
+                )
             return {"status": "error", "error": str(e)}
 
     def registrar_visitante(self, placa, nombre, apellido_paterno, apellido_materno,
@@ -316,7 +376,8 @@ class DBManager:
                 "placa_detectada": placa,
                 "caseta": "ACCESO_PRINCIPAL",
                 "hora_entrada": datetime.now(),
-                "id_miembro": None,
+                "id_persona": None,
+                "id_vehiculo": None,
                 "id_visitante": visitante_id,
                 "fue_autorizado": True,
                 "motivo_denegacion": None,
@@ -334,7 +395,8 @@ class DBManager:
                 "placa_detectada": None,
                 "caseta": caseta,
                 "hora_entrada": datetime.now(),
-                "id_miembro": None,
+                "id_persona": None,
+                "id_vehiculo": None,
                 "id_visitante": None,
                 "fue_autorizado": False,
                 "motivo_denegacion": "PLACA_NO_LEGIBLE",
@@ -346,17 +408,17 @@ class DBManager:
 
     def search_plate_data(self, placa):
         try:
-            placa_info = self.placas_autorizadas.find_one({"placa": placa})
-            if placa_info:
-                miembro = self.miembros.find_one({"_id": placa_info["id_miembro"]})
-                if miembro:
+            vehiculo = self.vehiculos.find_one({"placa": placa})
+            if vehiculo:
+                persona = self.personas.find_one({"_id": vehiculo.get("id_persona")})
+                if persona:
                     return {
                         "placa": placa,
                         "tipo": "miembro",
-                        "rol": placa_info["rol_miembro"],
-                        "departamento": miembro.get("departamento"),
-                        "modelo_vehiculo": placa_info["modelo_vehiculo"],
-                        "esta_activo": placa_info["esta_activo"]
+                        "rol": persona.get("rol"),
+                        "nombre": persona.get("nombre_completo"),
+                        "tipo_vehiculo": vehiculo.get("tipo_vehiculo", "CARRO"),
+                        "esta_activo": vehiculo.get("esta_activo", False)
                     }
 
             visitante = self.visitantes.find_one({
@@ -387,7 +449,7 @@ class DBManager:
                 if os.path.exists(image_path):
                     return image_path
 
-            search_pattern = f"captures/{placa}_*.jpg"
+            search_pattern = f"capturas/{placa}_*.jpg"
             files = glob.glob(search_pattern)
             if files:
                 return max(files, key=os.path.getctime)
@@ -398,26 +460,91 @@ class DBManager:
 
     def fetch_recent_records(self, limit=200):
         try:
-            registros = list(self.accesos.find().sort("hora_entrada", -1).limit(limit))
+            # AGREGACIÓN (N+1 SOLVED): Hace el cruce de tablas (join) directo en la BD 
+            # en vez de hacer cientos de consultas desde Python.
+            pipeline = [
+                {"$sort": {"hora_entrada": -1}},
+                {"$limit": limit},
+                {"$lookup": {
+                    "from": "personas",
+                    "localField": "id_persona",
+                    "foreignField": "_id",
+                    "as": "persona_info"
+                }},
+                {"$lookup": {
+                    "from": "visitantes",
+                    "localField": "id_visitante",
+                    "foreignField": "_id",
+                    "as": "visitante_info"
+                }}
+            ]
+            
+            registros = list(self.accesos.aggregate(pipeline))
+            
             for r in registros:
                 r["_id"] = str(r["_id"])
-                if r.get("id_miembro"):
-                    miembro = self.miembros.find_one({"_id": r["id_miembro"]})
-                    if miembro:
-                        r["info_adicional"] = {
-                            "rol": miembro.get("rol"),
-                            "departamento": miembro.get("departamento")
-                        }
-                elif r.get("id_visitante"):
-                    visitante = self.visitantes.find_one({"_id": r["id_visitante"]})
-                    if visitante:
-                        r["info_adicional"] = {
-                            "nombre": f"{visitante['nombre']} {visitante['apellido_paterno']}",
-                            "motivo": visitante.get("motivo")
-                        }
+                
+                if r.get("id_persona"): r["id_persona"] = str(r["id_persona"])
+                if r.get("id_vehiculo"): r["id_vehiculo"] = str(r["id_vehiculo"])
+                if r.get("id_visitante"): r["id_visitante"] = str(r["id_visitante"])
+                
+                if r.get("persona_info"):
+                    persona = r["persona_info"][0]
+                    r["info_adicional"] = {"rol": persona.get("rol"), "nombre": persona.get("nombre_completo")}
+                elif r.get("visitante_info"):
+                    visitante = r["visitante_info"][0]
+                    r["info_adicional"] = {"nombre": f"{visitante.get('nombre', '')} {visitante.get('apellido_paterno', '')}".strip(), "motivo": visitante.get("motivo")}
+                
+                # Limpiar la salida para no mandar datos crudos innecesarios al frontend
+                r.pop("persona_info", None)
+                r.pop("visitante_info", None)
+                
             return registros
         except Exception as e:
             print(f"Error al obtener registros: {e}")
+            return []
+
+    def get_daily_access_report(self, target_date):
+        """
+        Obtiene todos los registros de acceso para una fecha específica,
+        enriquecidos con datos de personas o visitantes.
+        """
+        try:
+            start_of_day = target_date.replace(hour=0, minute=0, second=0, microsecond=0)
+            end_of_day = target_date.replace(hour=23, minute=59, second=59, microsecond=999999)
+
+            pipeline = [
+                {"$match": {"hora_entrada": {"$gte": start_of_day, "$lte": end_of_day}}},
+                {"$sort": {"hora_entrada": 1}},
+                {"$lookup": {
+                    "from": "personas", "localField": "id_persona", "foreignField": "_id", "as": "persona_info"
+                }},
+                {"$lookup": {
+                    "from": "visitantes", "localField": "id_visitante", "foreignField": "_id", "as": "visitante_info"
+                }}
+            ]
+            
+            registros = list(self.accesos.aggregate(pipeline))
+            
+            for r in registros:
+                r["_id"] = str(r["_id"])
+                
+                if r.get("id_persona"): r["id_persona"] = str(r["id_persona"])
+                if r.get("id_vehiculo"): r["id_vehiculo"] = str(r["id_vehiculo"])
+                if r.get("id_visitante"): r["id_visitante"] = str(r["id_visitante"])
+                
+                if r.get("persona_info"):
+                    persona = r["persona_info"][0]
+                    r["info_adicional"] = {"rol": persona.get("rol"), "nombre": persona.get("nombre_completo")}
+                elif r.get("visitante_info"):
+                    visitante = r["visitante_info"][0]
+                    r["info_adicional"] = {"nombre": f"{visitante.get('nombre', '')} {visitante.get('apellido_paterno', '')}".strip(), "motivo": visitante.get("motivo")}
+                
+                r.pop("persona_info", None)
+                r.pop("visitante_info", None)
+            return registros
+        except Exception as e:
+            print(f"Error generando reporte diario: {e}")
             return []
 
     def get_estadisticas(self):
@@ -425,7 +552,7 @@ class DBManager:
             total_accesos_hoy = self.accesos.count_documents({
                 "hora_entrada": {"$gte": datetime.now().replace(hour=0, minute=0, second=0)}
             })
-            miembros_activos = self.miembros.count_documents({"esta_activo": True})
+            personas_activas = self.personas.count_documents({"esta_activo": True})
             visitantes_mes = self.visitantes.count_documents({
                 "hora_entrada": {"$gte": datetime.now().replace(day=1, hour=0, minute=0, second=0)}
             })
@@ -435,7 +562,7 @@ class DBManager:
             })
             return {
                 "accesos_hoy": total_accesos_hoy,
-                "miembros_activos": miembros_activos,
+                "personas_activas": personas_activas,
                 "visitantes_mes": visitantes_mes,
                 "accesos_denegados_hoy": accesos_denegados
             }
